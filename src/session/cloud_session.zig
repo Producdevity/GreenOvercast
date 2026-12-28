@@ -185,9 +185,7 @@ fn waitForAnyState(session: *Session, targets: []const []const u8, max_polls: us
 
         const data = responseData(response);
         var state_buffer: [128]u8 = undefined;
-        var error_buffer: [1024]u8 = undefined;
         const state = if (data) |payload| jsonString(payload, "state", &state_buffer) catch null else null;
-        const details = if (data) |payload| jsonString(payload, "errorDetails", &error_buffer) catch null else null;
         if (state) |value| debug("state: {s}\n", .{value});
         if (state) |value| {
             for (targets, 0..) |target, index| {
@@ -200,7 +198,8 @@ fn waitForAnyState(session: *Session, targets: []const []const u8, max_polls: us
         if (state != null and (std.mem.eql(u8, state.?, "Failed") or
             std.mem.eql(u8, state.?, "Expired")))
         {
-            std.debug.print("Session failed: {s}\n", .{details orelse "unknown error"});
+            var error_buffer: [1024]u8 = undefined;
+            std.debug.print("Session {s}: {s}\n", .{ state.?, json.parseErrorDetails(data.?, &error_buffer) });
             c.go_http_response_destroy(response);
             return error.SessionFailed;
         }
