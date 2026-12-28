@@ -21,7 +21,7 @@ tools/zig.sh build fmt-check
 - Keep each native adapter behind a small header with explicit ownership.
 - No browser, WebView, JS runtime, or player subprocess in the product path.
 - Bounded queues, explicit ownership, no detached threads.
-- Run `tools/zig.sh build fmt-check` before submitting.
+- Run `pre-commit run --all-files` before submitting. It needs `tools/bootstrap.sh`.
 
 ## Submitting changes
 
