@@ -1,9 +1,3 @@
-// xHome console list: GET /v6/servers/home with the home token/host that
-// xbox_auth discovers at login, parsed into fixed-size Console records that
-// the app shows on the CONSOLES tab. Failure or "home streaming unavailable
-// for this account" is never an error for the caller - it just means no
-// consoles, and cloud streaming is unaffected. Prints the list when
-// GREENOVERCAST_DEBUG is set.
 const std = @import("std");
 const parser = @import("consoles_parser.zig");
 
@@ -17,6 +11,9 @@ const c = @cImport({
 comptime {
     if (@sizeOf(parser.Console) != @sizeOf(c.GoConsole))
         @compileError("console ABI mismatch");
+    for (std.meta.fieldNames(parser.Console)) |field|
+        if (@offsetOf(parser.Console, field) != @offsetOf(c.GoConsole, field))
+            @compileError("console ABI mismatch: " ++ field);
 }
 
 fn cString(pointer: [*c]const u8) ?[]const u8 {
@@ -32,19 +29,9 @@ fn debug(comptime format: []const u8, args: anytype) void {
     if (debugEnabled()) std.debug.print(format, args);
 }
 
-// This is a best-effort lookup (no consoles just hides the CONSOLES tab), so
-// it must never delay the return to the cloud UI by the full 30s HTTP
-// timeout if the xHome service is unreachable or slow.
+// The library waits for this optional lookup.
 const fetch_timeout_seconds: c_long = 5;
 
-// Mirrors cloud_session.zig's private request() (same headers, same
-// X-MS-Device-Info shape) but against the home base URL/token discovered by
-// xbox_auth's refresh(). go_cloud_session_request is offering-aware (it
-// already switches between the cloud and home token/base URL), but this
-// lookup is built directly on top of the HTTP client instead of going
-// through it: it is best-effort and needs its own short timeout
-// (fetch_timeout_seconds) so an unreachable xHome service never holds up
-// the cloud sign-in flow, which go_cloud_session_request does not support.
 fn fetchConsolesJson(
     auth: *c.GoXboxAuth,
     ui: ?*c.GoHandheldUi,
@@ -104,24 +91,9 @@ fn fetchConsoles(auth: *c.GoXboxAuth, ui: ?*c.GoHandheldUi, consoles: []parser.C
 
     const count = try parser.parseConsoles(response.*.data[0..response.*.len], consoles);
     debug("Consoles found: {d}\n", .{count});
-    for (consoles[0..count]) |console| {
-        debug(
-            "  - {s} ({s}) power={s} type={s}{s}\n",
-            .{
-                parser.cString(&console.device_name),
-                parser.cString(&console.server_id),
-                parser.cString(&console.power_state),
-                parser.cString(&console.console_type),
-                if (console.wireless_warning) " [wireless]" else "",
-            },
-        );
-    }
     return count;
 }
 
-// Returns the number of consoles written to `out` (0 when home streaming is
-// unavailable), or -1 if the request failed. Callers should treat both as
-// "no consoles to show" - never as a reason to block the cloud library.
 pub export fn go_consoles_fetch(
     auth: ?*c.GoXboxAuth,
     ui: ?*c.GoHandheldUi,

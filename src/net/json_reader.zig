@@ -102,11 +102,7 @@ pub fn parseUnsigned(data: []const u8, key: []const u8) !u32 {
         error.MissingField;
 }
 
-// GSSV login/user responses (both xgpuweb/cloud and xhome offerings) carry
-// several candidate regions under offeringSettings.regions[]; unlike the
-// cloud offering, xHome does not use a fixed well-known host, so the caller
-// must read the region marked isDefault and use its baseUri for every
-// subsequent call on that session (state/connect/sdp/ice/keepalive/delete).
+// The bearer token is sent to this host, so only Xbox addresses are accepted.
 pub fn parseDefaultRegionBaseUri(data: []const u8, output: []u8) !usize {
     const parsed = try std.json.parseFromSlice(std.json.Value, std.heap.page_allocator, data, .{});
     defer parsed.deinit();
@@ -136,12 +132,21 @@ pub fn parseDefaultRegionBaseUri(data: []const u8, output: []u8) !usize {
             .string => |text| text,
             else => continue,
         };
+        if (!isXboxHost(base_uri)) return error.InvalidHost;
         if (base_uri.len >= output.len) return error.NoSpaceLeft;
         @memcpy(output[0..base_uri.len], base_uri);
         output[base_uri.len] = 0;
         return base_uri.len;
     }
     return error.MissingField;
+}
+
+fn isXboxHost(uri: []const u8) bool {
+    const scheme = "https://";
+    if (!std.mem.startsWith(u8, uri, scheme) or !std.mem.endsWith(u8, uri, ".xboxlive.com")) return false;
+    for (uri[scheme.len..]) |byte|
+        if (!std.ascii.isAlphanumeric(byte) and byte != '.' and byte != '-') return false;
+    return true;
 }
 
 test "copies decoded strings from direct and embedded JSON" {
@@ -191,4 +196,23 @@ test "default region lookup rejects a response with no default region" {
     ;
     try std.testing.expectError(error.MissingField, parseDefaultRegionBaseUri(fixture, &output));
     try std.testing.expectError(error.MissingField, parseDefaultRegionBaseUri("{}", &output));
+}
+
+test "default region must be an Xbox host" {
+    var output: [128]u8 = undefined;
+    for ([_][]const u8{
+        "http://uks.core.gssv-play-prodxhome.xboxlive.com",
+        "https://example.com",
+        "https://example.com/.xboxlive.com",
+        "https://user@example.com:1.xboxlive.com",
+        "https://evilxboxlive.com",
+    }) |uri| {
+        var fixture_buffer: [256]u8 = undefined;
+        const fixture = try std.fmt.bufPrint(
+            &fixture_buffer,
+            "{{\"offeringSettings\":{{\"regions\":[{{\"baseUri\":\"{s}\",\"isDefault\":true}}]}}}}",
+            .{uri},
+        );
+        try std.testing.expectError(error.InvalidHost, parseDefaultRegionBaseUri(fixture, &output));
+    }
 }

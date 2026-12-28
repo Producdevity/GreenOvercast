@@ -74,9 +74,6 @@ fn debug(comptime format: []const u8, args: anytype) void {
     if (debugEnabled()) std.debug.print(format, args);
 }
 
-// Cloud = xCloud Game Pass title; home = xHome stream from the user's own
-// console. Everything after picking (play/state/connect/WebRTC/keepalive) runs
-// on whichever session handle matches; cloud stays the default.
 const Mode = enum { cloud, home };
 
 pub const Release = struct {
@@ -145,14 +142,12 @@ pub const Release = struct {
         return true;
     }
 
-    // Settings can switch the video decoder between streams; rebuild the media
-    // pipeline when the wanted decoder no longer matches the running one.
     fn refreshDecoder(self: *Release) bool {
         const wanted = if (std.posix.getenv("GREENOVERCAST_VIDEO_DECODER")) |value|
             std.mem.eql(u8, value, "software")
         else
             c.go_handheld_ui_software_decoder(self.ui()) != 0;
-        if (wanted == self.software_decoder) return true;
+        if (self.video != null and wanted == self.software_decoder) return true;
         self.destroyMedia();
         return self.initializeMedia();
     }
@@ -277,7 +272,6 @@ pub const Release = struct {
             },
         }
         if (selected == .xbox)
-            // Optional: without it the app simply stays cloud-only.
             self.home = c.go_cloud_session_create_home(self.auth, self.ui());
         self.provider = selected;
         c.go_handheld_ui_set_provider(
@@ -321,7 +315,6 @@ pub const Release = struct {
         return if (self.mode == .home) self.home else self.cloud;
     }
 
-    // Best effort: no consoles (or any failure) just hides the CONSOLES tab.
     fn loadConsoles(self: *Release) void {
         self.console_count = 0;
         c.go_handheld_ui_set_consoles(self.ui(), null, 0);
@@ -346,10 +339,6 @@ pub const Release = struct {
         @memcpy(self.server_id[0..server_id.len], server_id);
         @memset(&self.title_id, 0);
         self.mode = .home;
-        debug("Selected console: {s} ({s})\n", .{
-            std.mem.sliceTo(&self.consoles[index].device_name, 0),
-            server_id,
-        });
         return .ok;
     }
 
@@ -569,7 +558,7 @@ pub const Release = struct {
         if (self.mode == .home) {
             if (self.server_id[0] == 0 or self.home == null) return .failed;
             self.drawLoading("STARTING STREAM", "CONNECTING TO YOUR XBOX", c.GO_HANDHELD_UI_ACTION_CANCEL);
-            debug("Creating home session ({s})\n", .{std.mem.sliceTo(&self.server_id, 0)});
+            debug("Creating home session\n", .{});
             self.wifi.begin();
             self.home_needs_connect = false;
             self.home_provisioned = false;
@@ -629,8 +618,6 @@ pub const Release = struct {
             return .ok;
         }
         if (self.mode == .home) {
-            // An awake console usually goes straight to Provisioned; only a
-            // ReadyToConnect state needs the connect step first.
             debug("Waiting for the console session (ReadyToConnect/Provisioned)\n", .{});
             const state = c.go_cloud_session_wait_ready_or_provisioned(self.home, 100);
             if (state < 0) {
@@ -966,17 +953,10 @@ pub const Release = struct {
         self.mode = .cloud;
         if (stopRequested()) return .cancelled;
         if (!self.initializeMedia()) return .failed;
-        // Best effort: refreshes power state (e.g. a console that went to
-        // sleep during/after streaming) so the CONSOLES tab doesn't keep
-        // showing stale state until the next sign-in. Unconditional, not
-        // gated on console_count already being nonzero: that would also
-        // permanently skip the retry for an account whose very first probe
-        // (at sign-in) failed or timed out, even though it does have a
-        // console. The lookup already carries its own short timeout
-        // (fetch_timeout_seconds in consoles.zig), so a cloud-only account
-        // only ever pays for one bounded, usually-fast round trip per
-        // session, not the full default HTTP timeout.
-        if (self.provider == .xbox) self.loadConsoles();
+        if (self.provider == .xbox) {
+            self.drawLoading("LOADING LIBRARY", "CHECKING YOUR CONSOLES", c.GO_HANDHELD_UI_ACTION_NONE);
+            self.loadConsoles();
+        }
         return .ok;
     }
 

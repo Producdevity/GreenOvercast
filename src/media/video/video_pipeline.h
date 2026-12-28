@@ -62,8 +62,7 @@ void go_video_pipeline_stop(GoVideoPipeline* pipeline);
 int go_video_pipeline_set_payload_type(GoVideoPipeline* pipeline, int payload_type);
 void go_video_pipeline_push_rtp(GoVideoPipeline* pipeline, const uint8_t* packet, size_t length);
 int go_video_pipeline_render(GoVideoPipeline* pipeline);
-/* Keep a second frame waiting so a burst of decoded frames is not dropped, at the
- * cost of up to one frame of extra latency. */
+/* Holds a second frame, adding up to one frame of latency. */
 void go_video_pipeline_set_smooth(GoVideoPipeline* pipeline, int smooth);
 int go_video_pipeline_needs_keyframe(const GoVideoPipeline* pipeline);
 int go_video_pipeline_has_media(const GoVideoPipeline* pipeline);

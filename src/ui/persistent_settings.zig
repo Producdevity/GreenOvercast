@@ -9,8 +9,6 @@ pub const FaceButtonMode = enum {
     swapped,
 };
 
-// The Cedar hardware decoder can leave blocky artifacts on some streams;
-// software decoding avoids them at the cost of CPU time.
 pub const VideoDecoder = enum {
     auto,
     software,

@@ -16,9 +16,7 @@ const passport_scope = "service::http://Passport.NET/purpose::PURPOSE_XBOX_CLOUD
 const offering_url = "https://xgpuweb.gssv-play-prod.xboxlive.com/v2/login/user";
 const home_offering_url = "https://xhome.gssv-play-prod.xboxlive.com/v2/login/user";
 const xbox_web_client_id = "1f907974-e22b-4810-a9de-d9647380c97e";
-// xHome discovery is best-effort and optional: an account with no linked
-// console must never make cloud sign-in wait out the full 30s HTTP timeout,
-// so it gets a much shorter deadline of its own.
+// Sign-in waits for this optional request.
 const home_offering_timeout_seconds: c_long = 5;
 
 const auth_failed: c_int = -1;
@@ -33,14 +31,6 @@ const Auth = struct {
     passport_token: [8192]u8 = [_]u8{0} ** 8192,
     token_path: [512]u8 = [_]u8{0} ** 512,
     token_key_path: [512]u8 = [_]u8{0} ** 512,
-    // xHome (console streaming over LAN/local network). Kept separate from
-    // the cloud fields above: a different GSSV offering ("xhome" instead of
-    // "xgpuweb"), a different bearer token, and - unlike cloud, which always
-    // talks to the fixed weu.core.gssv-play-prod.xboxlive.com host - a base
-    // URL that is only known once the login/user response names the
-    // account's default region. Missing/empty means home streaming is
-    // unavailable (no linked console, unsupported region, or not yet
-    // fetched); this must never affect the cloud fields or cloud_session.
     home_gssv_token: [8192]u8 = [_]u8{0} ** 8192,
     home_base_url: [256]u8 = [_]u8{0} ** 256,
 };
@@ -393,12 +383,7 @@ fn refresh(auth: *Auth) !c_int {
     c.go_http_response_destroy(response);
     debug("gsToken obtained\n", .{});
 
-    // xHome reuses the same XSTS token as cloud (both are authorized against
-    // the "http://gssv.xboxlive.com/" relying party above) - only the
-    // offeringId and host differ. This is best-effort and never fatal: an
-    // account with no console linked, or in a region xHome doesn't cover,
-    // simply won't get a home_gssv_token, and cloud keeps working exactly as
-    // before.
+    // Optional: accounts without a console have no home token.
     const home_offering_body = try std.fmt.bufPrintZ(
         &body_buffer,
         "{{\"token\":\"{s}\",\"offeringId\":\"xhome\"}}",
@@ -418,7 +403,7 @@ fn refresh(auth: *Auth) !c_int {
             _ = json.parseDefaultRegionBaseUri(home_data, &auth.home_base_url) catch {};
         }
         if (cString(&auth.home_gssv_token).len != 0 and cString(&auth.home_base_url).len != 0) {
-            debug("Home gsToken obtained ({s})\n", .{cString(&auth.home_base_url)});
+            debug("Home gsToken obtained\n", .{});
         } else {
             std.crypto.secureZero(u8, &auth.home_gssv_token);
             std.crypto.secureZero(u8, &auth.home_base_url);
@@ -535,9 +520,7 @@ pub export fn go_xbox_auth_passport_token(auth: ?*const Auth) [*c]const u8 {
     return @ptrCast(&handle.passport_token);
 }
 
-// Both return null when home streaming isn't available for this account
-// (see the comment above the Auth.home_gssv_token field) - callers must
-// treat that as "no consoles to show", not as an error.
+// Null when home streaming is unavailable for this account.
 pub export fn go_xbox_auth_home_gssv_token(auth: ?*const Auth) [*c]const u8 {
     const handle = auth orelse return null;
     if (handle.home_gssv_token[0] == 0) return null;
