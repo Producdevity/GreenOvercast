@@ -176,10 +176,11 @@ static GoHttpResponse* http_request(const char* method, const char* url, const c
     return response;
 }
 
-GoHttpResponse* go_http_request_bounded_cancelable(
-    const char* method, const char* url, const char* body, const char** headers,
-    int header_count, size_t response_limit, GoHttpCancelRequested cancel_requested,
-    void* cancel_context) {
+GoHttpResponse* go_http_request_bounded_cancelable(const char* method, const char* url,
+                                                   const char* body, const char** headers,
+                                                   int header_count, size_t response_limit,
+                                                   GoHttpCancelRequested cancel_requested,
+                                                   void* cancel_context) {
     return http_request(method, url, body, headers, header_count, response_limit,
                         DEFAULT_TIMEOUT_SECONDS, cancel_requested, cancel_context);
 }

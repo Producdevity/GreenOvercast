@@ -280,11 +280,12 @@ fail_map:
     munmap(address, aligned);
 fail_fd:
     close(exported.fd);
-fail_handle: {
-    IonHandle handle = {.handle = ion.handle};
-    ioctl(g_ion_fd, ION_IOC_FREE, &handle);
-    return NULL;
-}
+fail_handle:
+    {
+        IonHandle handle = {.handle = ion.handle};
+        ioctl(g_ion_fd, ION_IOC_FREE, &handle);
+        return NULL;
+    }
 }
 
 int MemAdapterPfree(void* memory) {

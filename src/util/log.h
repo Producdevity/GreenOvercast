@@ -14,6 +14,10 @@ static inline int go_debug_enabled(void) {
     return cached;
 }
 
-#define go_dbg(...) do { if (go_debug_enabled()) fprintf(stderr, __VA_ARGS__); } while (0)
+#define go_dbg(...)                                                                                \
+    do {                                                                                           \
+        if (go_debug_enabled())                                                                    \
+            fprintf(stderr, __VA_ARGS__);                                                          \
+    } while (0)
 
 #endif
