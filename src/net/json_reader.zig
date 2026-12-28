@@ -95,6 +95,14 @@ pub fn parseString(data: []const u8, key: []const u8, output: []u8) !usize {
         error.MissingField;
 }
 
+pub fn parseErrorDetails(data: []const u8, output: []u8) []const u8 {
+    for ([_][]const u8{ "errorDetails", "message", "code" }) |key| {
+        const length = parseString(data, key, output) catch continue;
+        if (length > 0) return output[0..length];
+    }
+    return "unknown error";
+}
+
 pub fn parseUnsigned(data: []const u8, key: []const u8) !u32 {
     const parsed = try std.json.parseFromSlice(std.json.Value, std.heap.page_allocator, data, .{});
     defer parsed.deinit();
@@ -215,4 +223,30 @@ test "default region must be an Xbox host" {
         );
         try std.testing.expectError(error.InvalidHost, parseDefaultRegionBaseUri(fixture, &output));
     }
+}
+
+test "reads session errors sent as text or as an object" {
+    var output: [64]u8 = undefined;
+    try std.testing.expectEqualStrings(
+        "No capacity",
+        parseErrorDetails("{\"state\":\"Failed\",\"errorDetails\":\"No capacity\"}", &output),
+    );
+    try std.testing.expectEqualStrings(
+        "No capacity",
+        parseErrorDetails(
+            "{\"state\":\"Failed\",\"errorDetails\":{\"code\":\"Busy\",\"message\":\"No capacity\"}}",
+            &output,
+        ),
+    );
+    try std.testing.expectEqualStrings(
+        "Busy",
+        parseErrorDetails(
+            "{\"state\":\"Failed\",\"errorDetails\":{\"code\":\"Busy\",\"message\":null}}",
+            &output,
+        ),
+    );
+    try std.testing.expectEqualStrings(
+        "unknown error",
+        parseErrorDetails("{\"state\":\"Failed\",\"errorDetails\":null}", &output),
+    );
 }

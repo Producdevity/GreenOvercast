@@ -89,6 +89,7 @@ pub const Release = struct {
     server_id: [64]u8 = [_]u8{0} ** 64,
     home_needs_connect: bool = false,
     home_provisioned: bool = false,
+    library_empty: bool = false,
     webrtc: ?*c.GoWebrtcSession = null,
     software_decoder: bool = false,
     catalog: ?*catalog_service.Service = null,
@@ -442,14 +443,15 @@ pub const Release = struct {
             self.geforce_catalog = null;
             if (c.go_handheld_ui_wait_for_retry(
                 self.ui(),
-                "COULD NOT LOAD GAMES",
-                "RETRY OR CHOOSE ANOTHER SERVICE",
+                if (self.library_empty) "NO GAMES IN YOUR LIBRARY" else "COULD NOT LOAD GAMES",
+                if (self.library_empty) "ADD GAMES ON PLAY.GEFORCENOW.COM" else "RETRY OR CHOOSE ANOTHER SERVICE",
             ) == 0) return if (self.quitRequested()) .cancelled else .change_provider;
         }
         return .cancelled;
     }
 
     fn loadCatalogOnce(self: *Release) Result {
+        self.library_empty = false;
         if (self.provider == .geforce_now) {
             self.geforce_catalog = geforce_catalog.Service.create(
                 std.heap.c_allocator,
@@ -459,6 +461,7 @@ pub const Release = struct {
             self.drawLoading("LOADING LIBRARY", "CHECKING GEFORCE NOW GAMES", c.GO_HANDHELD_UI_ACTION_BACK);
             self.geforce_catalog.?.load() catch |err| {
                 if (err == error.Cancelled) return .cancelled;
+                self.library_empty = err == error.EmptyCatalog;
                 std.debug.print("GeForce NOW catalog failed: {s}\n", .{@errorName(err)});
                 return .failed;
             };
