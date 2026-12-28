@@ -9,6 +9,13 @@ pub const FaceButtonMode = enum {
     swapped,
 };
 
+// The Cedar hardware decoder can leave blocky artifacts on some streams;
+// software decoding avoids them at the cost of CPU time.
+pub const VideoDecoder = enum {
+    auto,
+    software,
+};
+
 pub const GameSettings = struct {
     product_id: [product_id_capacity]u8 = [_]u8{0} ** product_id_capacity,
     favorite: bool = false,
@@ -20,6 +27,8 @@ pub const Store = struct {
     face_buttons: FaceButtonMode = .system,
     artwork_enabled: bool = true,
     geforce_now: gfn_stream_preferences.Preferences = .{},
+    video_decoder: VideoDecoder = .auto,
+    smooth_video: bool = false,
     games: [max_games]GameSettings = [_]GameSettings{.{}} ** max_games,
     game_count: usize = 0,
 
@@ -81,6 +90,8 @@ pub const Store = struct {
         try writer.print("artwork\t{d}\n", .{@intFromBool(self.artwork_enabled)});
         try writer.print("geforce_now.frames_per_second\t{d}\n", .{self.geforce_now.frames_per_second});
         try writer.print("geforce_now.max_bitrate_kbps\t{d}\n", .{self.geforce_now.max_bitrate_kbps});
+        try writer.print("video_decoder\t{s}\n", .{@tagName(self.video_decoder)});
+        try writer.print("smooth_video\t{d}\n", .{@intFromBool(self.smooth_video)});
         for (self.games[0..self.game_count]) |*entry| {
             try writer.print("game\t{s}\t{d}\n", .{
                 productId(entry),
@@ -135,6 +146,13 @@ pub const Store = struct {
                 const parsed = std.fmt.parseUnsigned(u32, value, 10) catch continue;
                 if (gfn_stream_preferences.validBitrate(parsed))
                     self.geforce_now.max_bitrate_kbps = parsed;
+            } else if (std.mem.eql(u8, kind, "video_decoder")) {
+                const value = fields.next() orelse continue;
+                if (std.mem.eql(u8, value, "auto")) self.video_decoder = .auto;
+                if (std.mem.eql(u8, value, "software")) self.video_decoder = .software;
+            } else if (std.mem.eql(u8, kind, "smooth_video")) {
+                const value = fields.next() orelse continue;
+                self.smooth_video = std.mem.eql(u8, value, "1");
             } else if (std.mem.eql(u8, kind, "game")) {
                 const id = fields.next() orelse continue;
                 const favorite = fields.next() orelse continue;
@@ -163,6 +181,8 @@ test "settings round trip through the file format" {
     store.face_buttons = .swapped;
     store.artwork_enabled = false;
     store.geforce_now = .{ .frames_per_second = 60, .max_bitrate_kbps = 12000 };
+    store.video_decoder = .software;
+    store.smooth_video = true;
     const game_settings = store.game("PRODUCT-1").?;
     game_settings.favorite = true;
 
@@ -175,6 +195,8 @@ test "settings round trip through the file format" {
     try std.testing.expectEqual(FaceButtonMode.swapped, parsed.face_buttons);
     try std.testing.expect(!parsed.artwork_enabled);
     try std.testing.expectEqualDeep(store.geforce_now, parsed.geforce_now);
+    try std.testing.expectEqual(VideoDecoder.software, parsed.video_decoder);
+    try std.testing.expect(parsed.smooth_video);
     const parsed_game = parsed.findGame("PRODUCT-1").?;
     try std.testing.expect(parsed_game.favorite);
 }

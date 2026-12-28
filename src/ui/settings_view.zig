@@ -26,6 +26,8 @@ const Row = enum {
     artwork,
     framerate,
     bitrate,
+    video_decoder,
+    smooth_video,
     service,
     sign_out,
 };
@@ -36,8 +38,8 @@ const Adjustment = enum { decrease, increase };
 
 fn rowsFor(provider: provider_badge.Provider) []const Row {
     return switch (provider) {
-        .xbox => &.{ .face_buttons, .artwork, .service, .sign_out },
-        .geforce_now => &.{ .face_buttons, .artwork, .framerate, .bitrate, .service, .sign_out },
+        .xbox => &.{ .face_buttons, .artwork, .video_decoder, .smooth_video, .service, .sign_out },
+        .geforce_now => &.{ .face_buttons, .artwork, .framerate, .bitrate, .video_decoder, .smooth_video, .service, .sign_out },
     };
 }
 
@@ -154,6 +156,8 @@ fn activate(
             );
         },
         .artwork => store.artwork_enabled = !store.artwork_enabled,
+        .video_decoder => store.video_decoder = if (store.video_decoder == .auto) .software else .auto,
+        .smooth_video => store.smooth_video = !store.smooth_video,
         .framerate, .bitrate => if (!changeStreamQuality(row, provider, store, adjustment)) return .none,
         .service => return .switch_provider,
         .sign_out => return .sign_out,
@@ -245,15 +249,16 @@ fn draw(
             .artwork => .{ "GAME ARTWORK", if (store.artwork_enabled) "ON" else "OFF" },
             .framerate => .{ "TARGET FRAMERATE", fps_text },
             .bitrate => .{ "MAX BITRATE", bitrate_text },
+            .video_decoder => .{ "VIDEO DECODER", if (store.video_decoder == .auto) "AUTO" else "SOFTWARE" },
+            .smooth_video => .{ "SMOOTH VIDEO", if (store.smooth_video) "ON" else "OFF" },
             .service => .{ "STREAMING SERVICE", if (provider == .xbox) "XBOX" else "GEFORCE NOW" },
             .sign_out => .{ "ACCOUNT", "SIGN OUT" },
         };
-        drawRow(renderer, 82 + @as(c_int, @intCast(index)) * 46, label, value, selected == row);
+        drawRow(renderer, rowTop(index), label, value, selected == row);
     }
 
     drawMappingExplanation(renderer, store.face_buttons);
-    if (provider == .geforce_now)
-        font.text(renderer, 18, 366, 2, "QUALITY APPLIES TO THE NEXT GFN STREAM", style.muted());
+    drawRowHint(renderer, selected);
     const prompts = [_]controls.Prompt{
         controls.Prompt.one(controls.face(store.face_buttons, .a), "CHANGE"),
         controls.Prompt.one(.dpad, "MOVE"),
@@ -261,6 +266,21 @@ fn draw(
     };
     controls.drawRow(renderer, 16, 435, &prompts, style.bright());
     c.SDL_RenderPresent(renderer);
+}
+
+fn rowTop(index: usize) c_int {
+    return 78 + @as(c_int, @intCast(index)) * 42;
+}
+
+fn drawRowHint(renderer: *c.SDL_Renderer, selected: Row) void {
+    const lines: [2][*:0]const u8 = switch (selected) {
+        .framerate, .bitrate => .{ "APPLIES TO THE", "NEXT GFN STREAM" },
+        .video_decoder => .{ "SOFTWARE: FIXES", "BLOCKY, MORE CPU" },
+        .smooth_video => .{ "ON: FEWER SKIPS,", "MORE DELAY" },
+        else => return,
+    };
+    font.text(renderer, 390, 360, 2, lines[0], style.muted());
+    font.text(renderer, 390, 382, 2, lines[1], style.muted());
 }
 
 fn drawRow(renderer: *c.SDL_Renderer, y: c_int, label: [*:0]const u8, value: [*:0]const u8, selected: bool) void {
@@ -308,8 +328,8 @@ test "provider navigation visits only visible settings rows" {
             try std.testing.expectEqual(rows[(index + rows.len - 1) % rows.len], previousRow(provider, row));
         }
     }
-    try std.testing.expectEqualSlices(Row, &.{ .face_buttons, .artwork, .service, .sign_out }, rowsFor(.xbox));
-    try std.testing.expectEqualSlices(Row, &.{ .face_buttons, .artwork, .framerate, .bitrate, .service, .sign_out }, rowsFor(.geforce_now));
+    try std.testing.expectEqualSlices(Row, &.{ .face_buttons, .artwork, .video_decoder, .smooth_video, .service, .sign_out }, rowsFor(.xbox));
+    try std.testing.expectEqualSlices(Row, &.{ .face_buttons, .artwork, .framerate, .bitrate, .video_decoder, .smooth_video, .service, .sign_out }, rowsFor(.geforce_now));
 }
 
 test "Xbox settings cannot change GFN quality" {
@@ -365,12 +385,19 @@ test "settings render only the active provider's rows" {
     const pixels: [*]const u32 = @ptrCast(@alignCast(surface.*.pixels));
     const stride: usize = @intCast(@divExact(surface.*.pitch, 4));
 
-    draw(renderer, &store, .xbox, .service);
-    try std.testing.expectEqual(selected_pixel, pixels[175 * stride + 20]);
-    try std.testing.expect(pixels[267 * stride + 20] != selected_pixel);
-    draw(renderer, &store, .geforce_now, .service);
-    try std.testing.expect(pixels[175 * stride + 20] != selected_pixel);
-    try std.testing.expectEqual(selected_pixel, pixels[267 * stride + 20]);
+    for ([_]provider_badge.Provider{ .xbox, .geforce_now }) |provider| {
+        const rows = rowsFor(provider);
+        for (rows) |selected| {
+            draw(renderer, &store, provider, selected);
+            for (rows, 0..) |row, index| {
+                const y: usize = @intCast(rowTop(index) + 1);
+                try std.testing.expectEqual(row == selected, pixels[y * stride + 20] == selected_pixel);
+            }
+            const below: usize = @intCast(rowTop(rows.len) + 1);
+            try std.testing.expect(below < 424);
+            try std.testing.expect(pixels[below * stride + 20] != selected_pixel);
+        }
+    }
 }
 
 fn confirmSignOut(

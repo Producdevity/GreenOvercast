@@ -47,6 +47,7 @@ const release_zig_roots = [_]struct {
         .path = "src/session/cloud_session.zig",
         .imports = &.{.{ .name = "json_reader", .path = "src/net/json_reader.zig" }},
     },
+    .{ .name = "greenovercast-consoles", .path = "src/catalog/consoles.zig" },
     .{
         .name = "greenovercast-webrtc",
         .path = "src/session/webrtc_session.zig",
@@ -611,6 +612,7 @@ pub fn build(b: *std.Build) void {
         .{ .source = "src/platform/linux/wifi_power_save.zig" },
         .{ .source = "src/catalog/catalog_parser.zig" },
         .{ .source = "src/catalog/catalog_search.zig" },
+        .{ .source = "src/catalog/consoles_parser.zig" },
         .{ .source = "src/input/wire_encoder.zig" },
         .{ .source = "src/input/guide_chord.zig" },
         .{ .source = "src/session/message_protocol.zig" },
@@ -620,6 +622,15 @@ pub fn build(b: *std.Build) void {
             .imports = &.{.{ .name = "gfn_stream_preferences", .path = "src/provider/geforce_now/stream_preferences.zig" }},
         },
         .{ .source = "src/ui/navigation_repeat.zig" },
+        .{
+            .source = "src/ui/library_view.zig",
+            .project_includes = true,
+            .sdl = true,
+            .imports = &.{
+                .{ .name = "catalog_search", .path = "src/catalog/catalog_search.zig" },
+                .{ .name = "gfn_stream_preferences", .path = "src/provider/geforce_now/stream_preferences.zig" },
+            },
+        },
         .{
             .source = "src/ui/persistent_settings.zig",
             .imports = &.{.{ .name = "gfn_stream_preferences", .path = "src/provider/geforce_now/stream_preferences.zig" }},
