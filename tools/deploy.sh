@@ -40,6 +40,7 @@ remote_dir=$(ssh "$HOST" 'for path in \
 
 name=$(basename "$ARCHIVE")
 scp -q "$ARCHIVE" "$HOST:$remote_dir/.$name.tmp"
+# shellcheck disable=SC2029
 ssh "$HOST" "chmod 644 '$remote_dir/.$name.tmp' && mv '$remote_dir/.$name.tmp' '$remote_dir/$name'"
 printf 'queued: %s:%s/%s\n' "$HOST" "$remote_dir" "$name"
 printf 'launch PortMaster from the device frontend to install it\n'

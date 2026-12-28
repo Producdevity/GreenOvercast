@@ -5,8 +5,8 @@
 #include <libavcodec/avcodec.h>
 #include <libavutil/error.h>
 #include <libavutil/hwcontext.h>
-#include <linux/videodev2.h>
 #include <limits.h>
+#include <linux/videodev2.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -160,8 +160,7 @@ static GoVideoDecoderResult v4l2_request_receive(GoVideoDecoder* base,
     }
     if (decoder->hardware_frame->format != AV_PIX_FMT_DRM_PRIME) {
         snprintf(decoder->error, sizeof(decoder->error),
-                 "V4L2 request decoder returned pixel format %d",
-                 decoder->hardware_frame->format);
+                 "V4L2 request decoder returned pixel format %d", decoder->hardware_frame->format);
         av_frame_unref(decoder->hardware_frame);
         return GO_VIDEO_DECODER_RESULT_FATAL;
     }

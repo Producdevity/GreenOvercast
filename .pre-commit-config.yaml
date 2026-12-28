@@ -1,0 +1,25 @@
+exclude: ^vendor/
+repos:
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    rev: v23.1.4
+    hooks:
+      - id: clang-format
+        types_or: [c, c++]
+  - repo: https://github.com/scop/pre-commit-shfmt
+    rev: v3.14.1-1
+    hooks:
+      - id: shfmt
+        args: [-i, "2", -w]
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+        # Sources PortMaster files that exist only on the device.
+        exclude: /GreenOvercast\.sh$
+  - repo: local
+    hooks:
+      - id: zig-fmt
+        name: zig fmt
+        entry: tools/zig.sh fmt
+        language: system
+        files: \.zig(\.zon)?$
