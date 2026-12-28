@@ -61,7 +61,6 @@ const Pipeline = struct {
 
     frame_mutex: std.Thread.Mutex = .{},
     display_frame: ?*c.AVFrame = null,
-    // A second slot so two frames decoded within one render tick are both shown.
     queued_frame: ?*c.AVFrame = null,
     queued_valid: bool = false,
     smooth: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
@@ -217,9 +216,6 @@ fn publishFrame(pipeline: *Pipeline, frame: *c.AVFrame, decoder_name: [*c]const 
     pipeline.frame_mutex.lock();
     defer pipeline.frame_mutex.unlock();
     if (pipeline.smooth.load(.monotonic) and pipeline.frame_ready.load(.acquire)) {
-        // Only one frame can be queued ahead of display_frame; if it's still
-        // waiting to be rendered, drop this newer frame instead of
-        // overwriting (and losing) the one already queued.
         if (!pipeline.queued_valid)
             pipeline.queued_valid = c.av_frame_ref(pipeline.queued_frame, frame) == 0;
         return;
@@ -692,10 +688,7 @@ pub export fn go_video_pipeline_set_smooth(pipeline_pointer: ?*Pipeline, smooth:
     const enabled = smooth != 0;
     pipeline.smooth.store(enabled, .monotonic);
     if (enabled) return;
-    // Disabling smooth mode stops publishFrame from ever consulting
-    // queued_frame again, but go_video_pipeline_render still promotes it
-    // ahead of the next freshly decoded frame if it's left valid. Drop it
-    // so a stale, out-of-order frame can't be shown later.
+    // A leftover queued frame would be shown out of order later.
     pipeline.frame_mutex.lock();
     defer pipeline.frame_mutex.unlock();
     if (pipeline.queued_valid) {

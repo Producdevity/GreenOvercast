@@ -1,21 +1,13 @@
 const std = @import("std");
 
-// Field shapes verified against GET /v6/servers/home responses as consumed
-// by xbox-xcloud-player (unknownskl) - see ConsolesResponse/Console there.
 pub const device_name_capacity = 128;
 pub const server_id_capacity = 64;
 pub const power_state_capacity = 32;
-pub const console_type_capacity = 32;
-pub const play_path_capacity = 192;
 
 pub const Console = extern struct {
     device_name: [device_name_capacity]u8,
     server_id: [server_id_capacity]u8,
     power_state: [power_state_capacity]u8,
-    console_type: [console_type_capacity]u8,
-    play_path: [play_path_capacity]u8,
-    out_of_home_warning: bool,
-    wireless_warning: bool,
 };
 
 pub fn cString(bytes: []const u8) []const u8 {
@@ -37,14 +29,6 @@ fn objectString(object: std.json.ObjectMap, key: []const u8) ?[]const u8 {
     };
 }
 
-fn objectBool(object: std.json.ObjectMap, key: []const u8) bool {
-    const value = object.get(key) orelse return false;
-    return switch (value) {
-        .bool => |flag| flag,
-        else => false,
-    };
-}
-
 fn parseConsole(object: std.json.ObjectMap) ?Console {
     const server_id = objectString(object, "serverId") orelse return null;
     if (server_id.len == 0) return null;
@@ -52,10 +36,6 @@ fn parseConsole(object: std.json.ObjectMap) ?Console {
     if (!writeCString(&console.server_id, server_id)) return null;
     if (objectString(object, "deviceName")) |value| _ = writeCString(&console.device_name, value);
     if (objectString(object, "powerState")) |value| _ = writeCString(&console.power_state, value);
-    if (objectString(object, "consoleType")) |value| _ = writeCString(&console.console_type, value);
-    if (objectString(object, "playPath")) |value| _ = writeCString(&console.play_path, value);
-    console.out_of_home_warning = objectBool(object, "outOfHomeWarning");
-    console.wireless_warning = objectBool(object, "wirelessWarning");
     return console;
 }
 
@@ -85,14 +65,6 @@ pub fn parseConsoles(data: []const u8, consoles: []Console) !usize {
     return count;
 }
 
-export fn go_consoles_parse(data: [*]const u8, length: usize, consoles: [*]Console, capacity: usize) c_int {
-    const count = parseConsoles(data[0..length], consoles[0..capacity]) catch |err| {
-        std.debug.print("Consoles JSON parse failed: {s}\n", .{@errorName(err)});
-        return -1;
-    };
-    return @intCast(count);
-}
-
 test "parses consoles and skips entries without a serverId" {
     const fixture =
         \\{"totalItems":2,"results":[
@@ -108,9 +80,6 @@ test "parses consoles and skips entries without a serverId" {
     try std.testing.expectEqualStrings("Living Room", cString(&consoles[0].device_name));
     try std.testing.expectEqualStrings("abc-123", cString(&consoles[0].server_id));
     try std.testing.expectEqualStrings("On", cString(&consoles[0].power_state));
-    try std.testing.expectEqualStrings("XboxSeriesX", cString(&consoles[0].console_type));
-    try std.testing.expect(!consoles[0].out_of_home_warning);
-    try std.testing.expect(consoles[0].wireless_warning);
 }
 
 test "console parsing is bounded and rejects malformed JSON" {

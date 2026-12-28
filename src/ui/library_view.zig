@@ -18,8 +18,6 @@ pub const Title = c.GoCatalogTitle;
 pub const Collection = enum {
     all,
     favorites,
-    // xHome: the user's own consoles instead of cloud titles. Only reachable
-    // when at least one console was found (see View.consoles).
     consoles,
 };
 
@@ -38,20 +36,12 @@ pub const View = struct {
     query: [query_capacity]u8 = [_]u8{0} ** query_capacity,
     consoles: []const ConsoleRow = &.{},
     console_selected: usize = 0,
-    // Title selected just before entering the CONSOLES tab (which has no
-    // title list of its own), restored when leaving it.
     saved_title_index: ?usize = null,
 
     pub fn rebuild(self: *View, store: *const settings.Store, preserve_title_index: ?usize) void {
         self.count = 0;
         self.selected = 0;
-        // The consoles tab lists consoles, not titles: keep the title list empty
-        // so nothing title-related (play/favorite/artwork/letter jump) can act.
-        // Remember whatever title was selected on the way in (if any) right
-        // here, where the list gets zeroed, so switchCollection can restore
-        // it when leaving this tab. A null preserve_title_index means this
-        // call didn't come from a titles tab (e.g. a redundant rebuild while
-        // already on CONSOLES) and must not clobber an earlier save.
+        // Hide titles so play, favorite and letter jumps cannot act on them.
         if (self.collection == .consoles) {
             if (preserve_title_index) |index| self.saved_title_index = index;
             return;
@@ -93,10 +83,7 @@ pub const View = struct {
     }
 
     pub fn switchCollection(self: *View, store: *const settings.Store, direction: i8) void {
-        // Leaving CONSOLES: the title list is empty (see rebuild), so recover
-        // the selection saved on the way in instead of losing it.
         const preserve = if (self.collection == .consoles) self.saved_title_index else self.selectedTitleIndex();
-        // Tab order: ALL -> FAVORITES -> CONSOLES (only when consoles exist) -> ALL.
         const has_consoles = self.consoles.len > 0;
         self.collection = if (direction < 0) switch (self.collection) {
             .all => if (has_consoles) Collection.consoles else Collection.favorites,
@@ -285,8 +272,6 @@ fn drawTabs(renderer: *c.SDL_Renderer, active: Collection, has_consoles: bool) v
     }
 }
 
-// xHome tab: one row per console (name + power state). Selecting a row and
-// pressing A starts a home stream to that console.
 fn drawConsoles(renderer: *c.SDL_Renderer, view: *const View, store: *const settings.Store) void {
     const visible_rows: usize = 9;
     var start = view.console_selected -| visible_rows / 2;
@@ -441,10 +426,6 @@ test "switchCollection without visiting CONSOLES keeps prior behavior" {
 }
 
 test "a redundant rebuild while on CONSOLES doesn't clobber the saved title" {
-    // Mirrors handheld_ui.zig's START-button handler, which calls
-    // view.rebuild(store, view.selectedTitleIndex()) unconditionally after
-    // Settings closes - selectedTitleIndex() is null while on CONSOLES, so
-    // that rebuild must not overwrite the title saved on the way in.
     const titles = [_]Title{ testTitle("Alpha"), testTitle("Bravo"), testTitle("Charlie") };
     var indices: [titles.len]usize = undefined;
     const consoles = [_]ConsoleRow{std.mem.zeroes(ConsoleRow)};
@@ -457,8 +438,6 @@ test "a redundant rebuild while on CONSOLES doesn't clobber the saved title" {
     view.switchCollection(&store, -1); // .all -> .consoles
     try std.testing.expectEqual(Collection.consoles, view.collection);
 
-    // A direct rebuild call while already on CONSOLES (preserve is null,
-    // same as view.selectedTitleIndex() would give here).
     view.rebuild(&store, view.selectedTitleIndex());
     try std.testing.expectEqual(Collection.consoles, view.collection);
 

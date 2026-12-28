@@ -25,10 +25,6 @@ const Stats = extern struct {
     keepalive_failures: c_int,
 };
 
-// "cloud" is xCloud Game Pass streaming (fixed host, titleId); "home" is
-// console streaming to the user's own Xbox (xHome: host discovered at login,
-// serverId). Everything after play (state/connect/sdp/ice/keepalive/delete)
-// is the same session-path protocol for both, so one Session type serves both.
 const Offering = enum(c_int) { cloud = 0, home = 1 };
 
 const Session = struct {
@@ -121,8 +117,14 @@ fn request(
     return c.go_http_request(method, url, body, @ptrCast(&headers), @intCast(header_count));
 }
 
+fn validId(id: []const u8) bool {
+    for (id) |byte|
+        if (byte < 0x20 or byte == '"' or byte == '\\') return false;
+    return id.len > 0;
+}
+
 fn startGame(session: *Session, title_id: []const u8) !void {
-    if (title_id.len == 0) return error.InvalidTitle;
+    if (!validId(title_id)) return error.InvalidTitle;
     if (bufferString(&session.session_path).len != 0) return error.ActiveSession;
     const host = baseUrl(session) orelse return error.MissingBaseUrl;
     var url_buffer: [512]u8 = undefined;
@@ -131,8 +133,6 @@ fn startGame(session: *Session, title_id: []const u8) !void {
         "{s}/v5/sessions/{s}/play",
         .{ host, if (session.offering == .home) "home" else "cloud" },
     );
-    // For cloud the id names a title; for home it names the console
-    // (serverId) and titleId stays empty - same body shape either way.
     const title_value = if (session.offering == .cloud) title_id else "";
     const server_value = if (session.offering == .home) title_id else "";
     var body_buffer: [4096]u8 = undefined;
@@ -159,11 +159,7 @@ fn waitForState(session: *Session, target: []const u8, max_polls: usize) !void {
     _ = try waitForAnyState(session, &.{target}, max_polls);
 }
 
-// Polls the session state until it equals one of `targets` and returns that
-// target's index. Cloud sessions always pass a single target (ReadyToConnect,
-// then Provisioned after connect); xHome sessions on an awake console usually
-// go straight to Provisioned without ever needing the connect step, so the
-// caller lists both and acts on which one it got.
+// Returns the index of the state reached. An awake console skips ReadyToConnect.
 fn waitForAnyState(session: *Session, targets: []const []const u8, max_polls: usize) !usize {
     if (bufferString(&session.session_path).len == 0 or targets.len == 0 or max_polls == 0)
         return error.InvalidStateRequest;
@@ -361,9 +357,6 @@ pub export fn go_cloud_session_wait_for_state(
     return 0;
 }
 
-// xHome: waits for ReadyToConnect or Provisioned. Returns 1 when the session
-// wants the connect step first, 2 when it is already provisioned, -1 on
-// failure/cancel/timeout.
 pub export fn go_cloud_session_wait_ready_or_provisioned(session: ?*Session, max_polls: c_int) c_int {
     const handle = session orelse return -1;
     if (max_polls <= 0) return -1;

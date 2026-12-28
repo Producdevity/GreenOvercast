@@ -57,27 +57,18 @@ required inside the stream.
 GeForce NOW Free sessions may show ads before the game. Start opens ad information
 when an icon is shown; B returns to the ad or cancels playback.
 
-The **video decoder** can be switched from Auto to Software. On some streams
-the Cedar hardware decoder leaves blocky artifacts on the right side of the
-picture; software decoding avoids them at the cost of CPU time. **Smooth video**
-keeps a second frame queued so bursts of decoded frames are not dropped, at the
-cost of up to one frame of extra latency.
+**Video decoder** can be set to Software if Auto shows blocky artifacts; it uses
+more CPU. **Smooth video** queues one extra frame so fewer are skipped, for up to
+one frame of extra delay.
 
 ## Home streaming
 
-Besides Xbox Cloud Gaming, GreenOvercast can stream from your own Xbox console
-(Xbox remote play, "xHome"). It uses the same WebRTC and hardware-decode
-pipeline, so cloud streaming is unchanged.
+Xbox remote play streams games from your own console. If your Xbox account has a
+console, a **CONSOLES** tab appears next to Favorites. The console must be on and
+have remote play enabled in its settings. No extra sign-in is needed.
 
-When your account has a console, a **CONSOLES** tab appears next to Favorites.
-Switch to it with L1 / R1, pick your console, and press A. The console must be
-on, with remote play enabled in its settings. The list shows each console's
-power state. Tested with an Xbox Series X on the local network.
-
-Home streaming needs no extra sign-in: it reuses the cloud login.
-
-If a game that was already running when you connected ignores the controller,
-close it on the console and start it again from the stream.
+If a game that was already running ignores the controller, close it on the
+console and start it again from the stream.
 
 ## Supported devices
 

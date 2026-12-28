@@ -27,9 +27,6 @@ GoHttpResponse* go_http_request_bounded_cancelable(const char* method, const cha
                                                    int header_count, size_t response_limit,
                                                    GoHttpCancelRequested cancel_requested,
                                                    void* cancel_context);
-/* Same as go_http_request, but with an explicit timeout instead of the
- * default 30s. Intended for best-effort/optional requests (e.g. xHome
- * discovery) that must never hold up an unrelated, time-sensitive flow. */
 GoHttpResponse* go_http_request_with_timeout(const char* method, const char* url, const char* body,
                                              const char** headers, int header_count,
                                              long timeout_seconds);
