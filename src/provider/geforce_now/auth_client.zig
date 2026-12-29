@@ -228,6 +228,7 @@ pub const Client = struct {
                     tokens.deinit();
                     return err;
                 };
+                self.clearProvider();
                 c.go_handheld_ui_draw_loading(
                     self.ui,
                     "SIGNED IN",
@@ -376,6 +377,11 @@ pub const Client = struct {
         return std.mem.sliceTo(&self.device_id, 0);
     }
 
+    fn clearProvider(self: *Client) void {
+        if (self.provider) |*provider| provider.deinit();
+        self.provider = null;
+    }
+
     fn discoverProvider(self: *Client) !void {
         var headers = [_][*c]const u8{
             "Accept: application/json",
@@ -390,12 +396,18 @@ pub const Client = struct {
         );
         defer c.go_http_response_destroy(response);
         if (!successful(response)) return error.ProviderDiscoveryFailed;
-        var provider = try provider_protocol.parsePreferredProvider(
+        var account: ?protocol.IdentityProvider = if (self.bearer()) |token|
+            protocol.jwtIdentityProvider(self.allocator, token) catch null
+        else
+            null;
+        defer if (account) |*value| value.deinit();
+        const provider = try provider_protocol.parsePreferredProvider(
             self.allocator,
             responseData(response).?,
+            if (account) |value| .{ .idp_id = value.id, .idp_name = value.name } else .{},
         );
-        errdefer provider.deinit();
-        if (self.provider) |*previous| previous.deinit();
+        std.debug.print("GeForce NOW provider: {s}\n", .{provider.code});
+        self.clearProvider();
         self.provider = provider;
     }
 
