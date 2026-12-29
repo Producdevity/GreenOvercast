@@ -33,7 +33,7 @@ MPP_COMMIT=c08762ebfadeb4e986d2fed993bc7a54862d3ebe
   exit 1
 }
 
-for command_name in cmake curl make patch perl pkg-config python3 tar; do
+for command_name in cc cmake curl make patch perl pkg-config python3 tar; do
   command -v "$command_name" >/dev/null 2>&1 || {
     echo "missing build tool: $command_name" >&2
     exit 1
@@ -399,6 +399,7 @@ if [ ! -f "$BUILDS/.ffmpeg-9.0-mp4-vast-v4l2-request-shared" ]; then
       --prefix="$PREFIX" \
       --arch=aarch64 \
       --target-os=linux \
+      --host-cc=cc \
       --cc="$CC_WRAPPER" \
       --cxx="$CXX_WRAPPER" \
       --ar="$AR_WRAPPER" \
