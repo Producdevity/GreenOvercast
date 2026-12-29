@@ -137,7 +137,7 @@ pub const Guard = struct {
 // treats EINVAL as unreachable.
 fn hasCarrier(fd: std.posix.fd_t) bool {
     var value: [1]u8 = undefined;
-    return std.c.read(fd, &value, value.len) == 1 and value[0] == '1';
+    return std.posix.system.read(fd, &value, value.len) == 1 and value[0] == '1';
 }
 
 const Netlink = struct {
