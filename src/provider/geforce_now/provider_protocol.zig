@@ -19,7 +19,17 @@ pub const Provider = struct {
     }
 };
 
-pub fn parsePreferredProvider(allocator: std.mem.Allocator, data: []const u8) !Provider {
+pub const Account = struct {
+    idp_id: ?[]const u8 = null,
+    idp_name: ?[]const u8 = null,
+};
+
+// A partner account only works on that partner's servers, whatever the region's default is.
+pub fn parsePreferredProvider(
+    allocator: std.mem.Allocator,
+    data: []const u8,
+    account: Account,
+) !Provider {
     const parsed = try std.json.parseFromSlice(std.json.Value, allocator, data, .{});
     defer parsed.deinit();
     const root = try object(parsed.value);
@@ -28,17 +38,10 @@ pub fn parsePreferredProvider(allocator: std.mem.Allocator, data: []const u8) !P
     if (endpoints.items.len == 0) return error.MissingEndpoints;
 
     const default_code = optionalString(info, "defaultProvider") catch null;
-    var selected: ?std.json.ObjectMap = null;
-    if (default_code) |preferred| {
-        for (endpoints.items) |entry| {
-            const endpoint = object(entry) catch continue;
-            const code = optionalString(endpoint, "loginProviderCode") catch continue;
-            if (code != null and std.ascii.eqlIgnoreCase(code.?, preferred)) {
-                selected = endpoint;
-                break;
-            }
-        }
-    }
+    const selected = findProvider(endpoints, "idpId", account.idp_id) orelse
+        findProvider(endpoints, "loginProviderCode", account.idp_name) orelse
+        findProvider(endpoints, "loginProviderDisplayName", account.idp_name) orelse
+        findProvider(endpoints, "loginProviderCode", default_code);
     const provider_entry = selected orelse try object(endpoints.items[0]);
 
     const code = try allocator.dupe(u8, try requiredString(provider_entry, "loginProviderCode"));
@@ -58,6 +61,20 @@ pub fn parsePreferredProvider(allocator: std.mem.Allocator, data: []const u8) !P
         .idp_id = idp_id,
         .streaming_url = streaming_url,
     };
+}
+
+fn findProvider(
+    endpoints: std.json.Array,
+    key: []const u8,
+    wanted: ?[]const u8,
+) ?std.json.ObjectMap {
+    const expected = wanted orelse return null;
+    for (endpoints.items) |entry| {
+        const endpoint = object(entry) catch continue;
+        const value = (optionalString(endpoint, key) catch continue) orelse continue;
+        if (std.ascii.eqlIgnoreCase(value, expected)) return endpoint;
+    }
+    return null;
 }
 
 fn object(value: std.json.Value) !std.json.ObjectMap {
@@ -98,7 +115,7 @@ test "selects the advertised default provider" {
         \\    ]
         \\  }
         \\}
-    );
+    , .{});
     defer provider.deinit();
 
     try std.testing.expectEqualStrings("BPC", provider.code);
@@ -110,7 +127,7 @@ test "selects the advertised default provider" {
 test "falls back to the first provider" {
     var provider = try parsePreferredProvider(std.testing.allocator,
         \\{"gfnServiceInfo":{"gfnServiceEndpoints":[{"loginProviderCode":"NVIDIA","loginProviderDisplayName":"NVIDIA","idpId":"idp","streamingServiceUrl":"https://prod.cloudmatchbeta.nvidiagrid.net/"}]}}
-    );
+    , .{});
     defer provider.deinit();
     try std.testing.expectEqualStrings("NVIDIA", provider.code);
 }
@@ -120,7 +137,7 @@ test "rejects an untrusted streaming service endpoint" {
         error.UntrustedCloudMatchUrl,
         parsePreferredProvider(std.testing.allocator,
             \\{"gfnServiceInfo":{"gfnServiceEndpoints":[{"loginProviderCode":"NVIDIA","loginProviderDisplayName":"NVIDIA","idpId":"idp","streamingServiceUrl":"https://example.invalid/"}]}}
-        ),
+        , .{}),
     );
 }
 
@@ -129,6 +146,27 @@ test "rejects an empty provider list" {
         error.MissingEndpoints,
         parsePreferredProvider(std.testing.allocator,
             \\{"gfnServiceInfo":{"gfnServiceEndpoints":[]}}
-        ),
+        , .{}),
     );
+}
+
+test "uses the partner that issued the account" {
+    const data =
+        \\{"gfnServiceInfo":{"defaultProvider":"NVIDIA","gfnServiceEndpoints":[
+        \\  {"loginProviderCode":"NVIDIA","loginProviderDisplayName":"NVIDIA","idpId":"one","streamingServiceUrl":"https://prod.cloudmatchbeta.nvidiagrid.net/"},
+        \\  {"loginProviderCode":"ABY","loginProviderDisplayName":"ABYA","idpId":"two","streamingServiceUrl":"https://prod.aby.geforcenow.nvidiagrid.net/"}
+        \\]}}
+    ;
+    const cases = [_]struct { account: Account, code: []const u8 }{
+        .{ .account = .{ .idp_id = "two" }, .code = "ABY" },
+        .{ .account = .{ .idp_name = "abya" }, .code = "ABY" },
+        .{ .account = .{ .idp_name = "ABY" }, .code = "ABY" },
+        .{ .account = .{ .idp_id = "other", .idp_name = "other" }, .code = "NVIDIA" },
+        .{ .account = .{}, .code = "NVIDIA" },
+    };
+    for (cases) |case| {
+        var provider = try parsePreferredProvider(std.testing.allocator, data, case.account);
+        defer provider.deinit();
+        try std.testing.expectEqualStrings(case.code, provider.code);
+    }
 }

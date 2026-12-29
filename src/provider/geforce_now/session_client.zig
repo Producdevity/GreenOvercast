@@ -1011,7 +1011,7 @@ test "each stream snapshots preferences changed after provider creation" {
     @memcpy(auth.device_id[0..36], "00000000-0000-4000-8000-000000000001");
     auth.provider = try @import("provider_protocol.zig").parsePreferredProvider(std.testing.allocator,
         \\{"gfnServiceInfo":{"gfnServiceEndpoints":[{"loginProviderCode":"NVIDIA","loginProviderDisplayName":"NVIDIA","idpId":"test","streamingServiceUrl":"https://np.example.nvidiagrid.net/"}]}}
-    );
+    , .{});
     defer auth.provider.?.deinit();
     const client = try Client.create(std.testing.allocator, &auth, @ptrCast(auth.ui));
     defer client.destroy();

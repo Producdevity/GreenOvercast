@@ -217,6 +217,37 @@ pub fn parseClientToken(allocator: std.mem.Allocator, data: []const u8) ![]u8 {
 }
 
 pub fn jwtSubject(allocator: std.mem.Allocator, token: []const u8) ![]u8 {
+    const parsed = try parseJwtClaims(allocator, token);
+    defer parsed.deinit();
+    return duplicateRequiredString(allocator, try rootObject(parsed.value), "sub");
+}
+
+pub const IdentityProvider = struct {
+    allocator: std.mem.Allocator,
+    id: ?[]u8,
+    name: ?[]u8,
+
+    pub fn deinit(self: *IdentityProvider) void {
+        if (self.id) |id| self.allocator.free(id);
+        if (self.name) |name| self.allocator.free(name);
+        self.* = undefined;
+    }
+};
+
+pub fn jwtIdentityProvider(allocator: std.mem.Allocator, token: []const u8) !IdentityProvider {
+    const parsed = try parseJwtClaims(allocator, token);
+    defer parsed.deinit();
+    const claims = try rootObject(parsed.value);
+    const id = try duplicateOptionalString(allocator, claims, "idp_id");
+    errdefer if (id) |value| allocator.free(value);
+    return .{
+        .allocator = allocator,
+        .id = id,
+        .name = try duplicateOptionalString(allocator, claims, "idp_name"),
+    };
+}
+
+fn parseJwtClaims(allocator: std.mem.Allocator, token: []const u8) !std.json.Parsed(std.json.Value) {
     var parts = std.mem.splitScalar(u8, token, '.');
     _ = parts.next() orelse return error.InvalidJwt;
     const encoded = parts.next() orelse return error.InvalidJwt;
@@ -228,9 +259,7 @@ pub fn jwtSubject(allocator: std.mem.Allocator, token: []const u8) ![]u8 {
     defer allocator.free(decoded);
     try std.base64.url_safe_no_pad.Decoder.decode(decoded, encoded);
 
-    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, decoded, .{});
-    defer parsed.deinit();
-    return duplicateRequiredString(allocator, try rootObject(parsed.value), "sub");
+    return std.json.parseFromSlice(std.json.Value, allocator, decoded, .{ .allocate = .alloc_always });
 }
 
 pub fn parseUserAge(allocator: std.mem.Allocator, data: []const u8, subject: []const u8) !u8 {
@@ -583,4 +612,16 @@ test "parses a client token and JWT subject" {
     );
     defer std.testing.allocator.free(subject);
     try std.testing.expectEqualStrings("user-123", subject);
+}
+
+test "reads the identity provider from a JWT" {
+    const allocator = std.testing.allocator;
+    var partner = try jwtIdentityProvider(allocator, "e30.eyJzdWIiOiJ1c2VyIiwiaWRwX2lkIjoicGFydG5lci1pZHAiLCJpZHBfbmFtZSI6IkFCWUEifQ.signature");
+    defer partner.deinit();
+    try std.testing.expectEqualStrings("partner-idp", partner.id.?);
+    try std.testing.expectEqualStrings("ABYA", partner.name.?);
+
+    var unknown = try jwtIdentityProvider(allocator, "e30.eyJzdWIiOiJ1c2VyIn0.signature");
+    defer unknown.deinit();
+    try std.testing.expect(unknown.id == null and unknown.name == null);
 }
