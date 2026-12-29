@@ -42,9 +42,9 @@ pub const Guard = struct {
             const phy_path = std.fmt.bufPrint(&path_buffer, "{s}/phy80211", .{entry.name}) catch continue;
             interfaces.access(phy_path, .{}) catch continue;
             const carrier_path = std.fmt.bufPrint(&path_buffer, "{s}/carrier", .{entry.name}) catch continue;
-            var carrier: [8]u8 = undefined;
-            const value = interfaces.readFile(carrier_path, &carrier) catch continue;
-            if (!std.mem.eql(u8, std.mem.trim(u8, value, "\r\n"), "1")) continue;
+            const carrier = interfaces.openFile(carrier_path, .{}) catch continue;
+            defer carrier.close();
+            if (!hasCarrier(carrier.handle)) continue;
             var interface: Interface = .{ .index = 0 };
             @memcpy(interface.name[0..entry.name.len], entry.name);
             interface.index = c.if_nametoindex(&interface.name);
@@ -132,6 +132,13 @@ pub const Guard = struct {
         }
     }
 };
+
+// The kernel returns EINVAL for an interface that is down, and std.posix.read
+// treats EINVAL as unreachable.
+fn hasCarrier(fd: std.posix.fd_t) bool {
+    var value: [1]u8 = undefined;
+    return std.posix.system.read(fd, &value, value.len) == 1 and value[0] == '1';
+}
 
 const Netlink = struct {
     fd: c_int,
@@ -568,4 +575,21 @@ test "netlink rejects truncated headers and malformed attributes" {
     try std.testing.expectError(error.InvalidReply, reply(message.bytes[0..message.length], 42, 21, 93));
     std.mem.writeInt(u16, message.bytes[20..22], 100, endian);
     try std.testing.expectError(error.InvalidReply, reply(message.bytes[0..message.length], 42, 21, 93));
+}
+
+test "an interface that is down has no carrier" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    // An eventfd read shorter than 8 bytes fails with EINVAL.
+    const down = try std.posix.eventfd(1, 0);
+    defer std.posix.close(down);
+    try std.testing.expect(!hasCarrier(down));
+
+    var directory = std.testing.tmpDir(.{});
+    defer directory.cleanup();
+    for ([_][]const u8{ "1\n", "0\n" }, [_]bool{ true, false }) |value, expected| {
+        try directory.dir.writeFile(.{ .sub_path = "carrier", .data = value });
+        const file = try directory.dir.openFile("carrier", .{});
+        defer file.close();
+        try std.testing.expectEqual(expected, hasCarrier(file.handle));
+    }
 }
